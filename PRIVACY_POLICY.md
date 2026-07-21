@@ -61,7 +61,7 @@ That's the whole list.
 
 - **Guest mode:** uninstalling the app permanently deletes all local data.
 - **Signed-in users:** your data is kept until you delete it. You can delete individual goals and sessions at any time, or use **Settings → Delete account**, which permanently removes your account and all associated data from our servers immediately.
-- You can also email kyare4943@gmail.com to request deletion.
+- **Don't have the app installed?** Use our [Account & Data Deletion request page](https://github.com/kyare4943-pixel/focus-som-legal/blob/main/ACCOUNT_DELETION.md) to request deletion by email.
 
 ## 7. Children
 
