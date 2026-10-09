@@ -19,10 +19,17 @@ import { Input } from "../src/components/ui/Input";
 import { Button } from "../src/components/ui/Button";
 import { Stepper } from "../src/components/ui/Stepper";
 import { Card } from "../src/components/ui/Card";
+import { AppPickerSheet } from "../src/components/timer/AppPickerSheet";
+import { DeadlineCalendar } from "../src/components/goals/DeadlineCalendar";
 import { useGoalsStore } from "../src/stores/goals";
-import { scheduleDeadlineReminder } from "../src/lib/notifications";
-import { addDays, dayKey } from "../src/lib/dates";
-import { hapticSuccess } from "../src/lib/haptics";
+import {
+  cancelGoalReminder,
+  scheduleDeadlineReminder,
+  scheduleGoalReminder,
+} from "../src/lib/notifications";
+import { parseISO } from "../src/lib/dates";
+import { labelForPackage } from "../src/lib/installedApps";
+import { hapticSuccess, hapticTap } from "../src/lib/haptics";
 
 export const GOAL_COLORS = [
   "#6366F1", "#8B5CF6", "#EC4899", "#F43F5E", "#F59E0B",
@@ -55,6 +62,13 @@ export default function GoalForm() {
   const [dailyTarget, setDailyTarget] = useState(existing?.dailyTarget ?? 30);
   const [weeklyTarget, setWeeklyTarget] = useState(existing?.weeklyTarget ?? 150);
   const [deadline, setDeadline] = useState<string | null>(existing?.deadline ?? null);
+  const [showDeadlineCalendar, setShowDeadlineCalendar] = useState(false);
+  const [blockedApps, setBlockedApps] = useState<string[]>(existing?.blockedApps ?? []);
+  const [showAppPicker, setShowAppPicker] = useState(false);
+  const [reminderHours, setReminderHours] = useState<number | null>(
+    existing?.reminderIntervalHours ?? null,
+  );
+  const [reminderMessage, setReminderMessage] = useState(existing?.reminderMessage ?? "");
 
   const schema = z.object({
     title: z.string().min(1, t("goals.errors.titleRequired")),
@@ -73,15 +87,13 @@ export default function GoalForm() {
     },
   });
 
-  const deadlineChoices = useMemo(
-    () => [
-      { label: t("goals.noDeadline"), value: null },
-      { label: `1 ${t("common.thisWeek").toLowerCase()}`, value: dayKey(addDays(new Date(), 7)) },
-      { label: `2 ${t("common.thisWeek").toLowerCase()}`, value: dayKey(addDays(new Date(), 14)) },
-      { label: `1 ${t("common.thisMonth").toLowerCase()}`, value: dayKey(addDays(new Date(), 30)) },
-    ],
-    [t],
-  );
+  const reminderChoices = [1, 2, 3, 4, 6, 8];
+  const deadlineLabel = useMemo(() => {
+    if (!deadline) return t("goals.noDeadline");
+    const d = parseISO(deadline);
+    const months = t("common.months", { returnObjects: true }) as string[];
+    return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
+  }, [deadline, t]);
 
   const onSubmit = handleSubmit(({ title, description }) => {
     const draft = {
@@ -92,15 +104,28 @@ export default function GoalForm() {
       deadline,
       color,
       icon,
+      blockedApps,
+      reminderIntervalHours: reminderHours,
+      reminderMessage: reminderMessage.trim() || null,
     };
     hapticSuccess();
     if (existing) {
       updateGoal(existing.id, draft);
       const updated = useGoalsStore.getState().goals.find((g) => g.id === existing.id);
-      if (updated) void scheduleDeadlineReminder(updated);
+      if (updated) {
+        void scheduleDeadlineReminder(updated);
+        if (updated.reminderIntervalHours && updated.reminderMessage) {
+          void scheduleGoalReminder(updated);
+        } else {
+          void cancelGoalReminder(updated.id);
+        }
+      }
     } else {
       const goal = addGoal(draft);
       void scheduleDeadlineReminder(goal);
+      if (goal.reminderIntervalHours && goal.reminderMessage) {
+        void scheduleGoalReminder(goal);
+      }
     }
     close();
   });
@@ -186,36 +211,30 @@ export default function GoalForm() {
             </View>
           </Card>
 
-          {/* Deadline */}
+          {/* Deadline — pick an exact date from a calendar */}
           <Text className="mb-2 text-[13px] font-medium text-ink-soft dark:text-ink-softDark">
             {t("goals.deadline")}
           </Text>
-          <View className="mb-5 flex-row flex-wrap gap-2">
-            {deadlineChoices.map((choice) => {
-              const active = deadline === choice.value;
-              return (
-                <Pressable
-                  key={choice.label}
-                  className={`rounded-full border px-4 py-2 ${
-                    active
-                      ? "border-primary bg-primary-50 dark:bg-primary/15"
-                      : "border-line-light dark:border-line-dark bg-card-light dark:bg-card-dark"
-                  }`}
-                  onPress={() => setDeadline(choice.value)}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                >
-                  <Text
-                    className={`text-[13px] font-medium ${
-                      active ? "text-primary" : "text-ink-soft dark:text-ink-softDark"
-                    }`}
-                  >
-                    {choice.value ?? choice.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          <Pressable
+            className="mb-5 flex-row items-center justify-between rounded-2xl border border-line-light bg-card-light p-4 dark:border-line-dark dark:bg-card-dark"
+            onPress={() => {
+              hapticTap();
+              setShowDeadlineCalendar(true);
+            }}
+            accessibilityRole="button"
+          >
+            <View className="flex-row items-center gap-3">
+              <Ionicons name="calendar-outline" size={18} color="#6366F1" />
+              <Text
+                className={`text-[14px] font-medium ${
+                  deadline ? "text-ink dark:text-ink-invert" : "text-ink-faint dark:text-ink-faintDark"
+                }`}
+              >
+                {deadlineLabel}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
+          </Pressable>
 
           {/* Color */}
           <Text className="mb-2 text-[13px] font-medium text-ink-soft dark:text-ink-softDark">
@@ -264,13 +283,152 @@ export default function GoalForm() {
             })}
           </View>
 
+          {/* Blocked apps for this goal */}
+          <Text className="mb-2 text-[13px] font-medium text-ink-soft dark:text-ink-softDark">
+            {t("goals.blockedAppsSection")}
+          </Text>
+          <Pressable
+            className="mb-2 flex-row items-center justify-between rounded-2xl border border-line-light bg-card-light p-4 dark:border-line-dark dark:bg-card-dark"
+            onPress={() => {
+              hapticTap();
+              setShowAppPicker(true);
+            }}
+            accessibilityRole="button"
+          >
+            <View className="flex-row items-center gap-3">
+              <View className="h-9 w-9 items-center justify-center rounded-xl" style={{ backgroundColor: "#EF44441A" }}>
+                <Ionicons name="hand-left" size={18} color="#EF4444" />
+              </View>
+              <View>
+                <Text className="text-[14px] font-semibold text-ink dark:text-ink-invert">
+                  {blockedApps.length === 0
+                    ? t("goals.chooseBlockedApps")
+                    : t("goals.appsBlocked", { count: blockedApps.length })}
+                </Text>
+                <Text className="text-[12px] text-ink-faint dark:text-ink-faintDark">
+                  {t("goals.blockedAppsNote")}
+                </Text>
+              </View>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
+          </Pressable>
+          {blockedApps.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              className="-mx-5 mb-5"
+              contentContainerStyle={{ paddingHorizontal: 20, gap: 8 }}
+            >
+              {blockedApps.map((id) => {
+                const app = labelForPackage(id);
+                return (
+                  <View
+                    key={id}
+                    className="flex-row items-center gap-1.5 rounded-full border px-3 py-1.5"
+                    style={{ borderColor: "#EF444455", backgroundColor: "#EF44440D" }}
+                  >
+                    <Text style={{ fontSize: 14 }}>{app.emoji}</Text>
+                    <Text className="text-[12px] font-medium text-ink-soft dark:text-ink-softDark">
+                      {app.name}
+                    </Text>
+                  </View>
+                );
+              })}
+            </ScrollView>
+          ) : (
+            <View className="mb-5" />
+          )}
+
+          {/* Recurring custom reminder */}
+          <Text className="mb-2 text-[13px] font-medium text-ink-soft dark:text-ink-softDark">
+            {t("goals.reminderSection")}
+          </Text>
+          <View className="mb-3 flex-row flex-wrap gap-2">
+            <Pressable
+              className={`rounded-full border px-4 py-2 ${
+                reminderHours === null
+                  ? "border-primary bg-primary-50 dark:bg-primary/15"
+                  : "border-line-light dark:border-line-dark bg-card-light dark:bg-card-dark"
+              }`}
+              onPress={() => {
+                hapticTap();
+                setReminderHours(null);
+              }}
+              accessibilityRole="button"
+              accessibilityState={{ selected: reminderHours === null }}
+            >
+              <Text
+                className={`text-[13px] font-medium ${
+                  reminderHours === null ? "text-primary" : "text-ink-soft dark:text-ink-softDark"
+                }`}
+              >
+                {t("goals.reminderOff")}
+              </Text>
+            </Pressable>
+            {reminderChoices.map((h) => {
+              const active = reminderHours === h;
+              return (
+                <Pressable
+                  key={h}
+                  className={`rounded-full border px-4 py-2 ${
+                    active
+                      ? "border-primary bg-primary-50 dark:bg-primary/15"
+                      : "border-line-light dark:border-line-dark bg-card-light dark:bg-card-dark"
+                  }`}
+                  onPress={() => {
+                    hapticTap();
+                    setReminderHours(h);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                >
+                  <Text
+                    className={`text-[13px] font-medium ${
+                      active ? "text-primary" : "text-ink-soft dark:text-ink-softDark"
+                    }`}
+                  >
+                    {t("goals.everyNHours", { count: h })}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          {reminderHours !== null ? (
+            <Input
+              label={t("goals.reminderMessage")}
+              placeholder={t("goals.reminderMessagePlaceholder")}
+              value={reminderMessage}
+              onChangeText={setReminderMessage}
+            />
+          ) : null}
+
           <Button
             title={t("common.save")}
             size="lg"
+            className="mt-3"
             onPress={() => void onSubmit()}
           />
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <DeadlineCalendar
+        visible={showDeadlineCalendar}
+        value={deadline}
+        onDone={(v) => {
+          setDeadline(v);
+          setShowDeadlineCalendar(false);
+        }}
+        onDismiss={() => setShowDeadlineCalendar(false)}
+      />
+      <AppPickerSheet
+        visible={showAppPicker}
+        selected={blockedApps}
+        onDone={(apps) => {
+          setBlockedApps(apps);
+          setShowAppPicker(false);
+        }}
+        onDismiss={() => setShowAppPicker(false)}
+      />
     </View>
   );
 }

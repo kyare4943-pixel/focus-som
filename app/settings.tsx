@@ -11,10 +11,13 @@ import { ListRow } from "../src/components/ui/ListRow";
 import { Stepper } from "../src/components/ui/Stepper";
 import { SegmentedControl } from "../src/components/ui/SegmentedControl";
 import { AppPickerSheet } from "../src/components/timer/AppPickerSheet";
+import { ConfirmDialog, type ConfirmRequest } from "../src/components/ui/ConfirmDialog";
 
 import { useSettingsStore } from "../src/stores/settings";
 import { useTimerStore } from "../src/stores/timer";
 import { useAuthStore, displayName } from "../src/stores/auth";
+import { useIsPro, useSubscriptionStore } from "../src/stores/subscription";
+import { PAYMENTS_ENABLED } from "../src/config/features";
 import { changeLanguage, isRTL, LANGUAGES } from "../src/i18n";
 import { deleteAccount, signOut } from "../src/lib/authActions";
 import {
@@ -28,20 +31,6 @@ import { kv } from "../src/lib/storage";
 import { isSupabaseConfigured } from "../src/lib/supabase";
 import type { Language, ThemePreference } from "../src/types/models";
 import { hapticSuccess } from "../src/lib/haptics";
-
-function confirm(title: string, message: string, onConfirm: () => void): void {
-  if (Platform.OS === "web") {
-    // eslint-disable-next-line no-alert
-    if (typeof window !== "undefined" && window.confirm(`${title}\n\n${message}`)) {
-      onConfirm();
-    }
-    return;
-  }
-  Alert.alert(title, message, [
-    { text: "Cancel", style: "cancel" },
-    { text: "OK", style: "destructive", onPress: onConfirm },
-  ]);
-}
 
 function SectionTitle({ children }: { children: string }) {
   return (
@@ -64,6 +53,10 @@ export default function Settings() {
   // Blocklist is frozen while a focus session is running — no bypass via Settings.
   const sessionLocked = timerStatus === "running" && timerPhase === "focus";
   const [showAppPicker, setShowAppPicker] = useState(false);
+  const isPro = useIsPro();
+  const subStatus = useSubscriptionStore((s) => s.status);
+  const subEnd = useSubscriptionStore((s) => s.currentPeriodEnd);
+  const [confirmReq, setConfirmReq] = useState<ConfirmRequest | null>(null);
 
   const onLanguage = async (lang: Language) => {
     hapticSuccess();
@@ -88,35 +81,47 @@ export default function Settings() {
   };
 
   const onLogout = () => {
-    confirm(t("settings.logout"), t("settings.logoutConfirm"), () => {
-      void (async () => {
-        setBusy(true);
-        try {
-          await signOut();
-          auth.exitGuestMode();
-          clearLocalData();
-          router.replace("/(auth)/sign-in");
-        } finally {
-          setBusy(false);
-        }
-      })();
+    setConfirmReq({
+      title: t("settings.logout"),
+      message: t("settings.logoutConfirm"),
+      confirmLabel: t("settings.logout"),
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
+          setBusy(true);
+          try {
+            await signOut();
+            auth.exitGuestMode();
+            clearLocalData();
+            router.replace("/(auth)/sign-in");
+          } finally {
+            setBusy(false);
+          }
+        })();
+      },
     });
   };
 
   const onDeleteAccount = () => {
-    confirm(t("settings.deleteAccount"), t("settings.deleteAccountConfirm"), () => {
-      void (async () => {
-        setBusy(true);
-        try {
-          await deleteAccount();
-          clearLocalData();
-          router.replace("/(auth)/sign-in");
-        } catch {
-          // surface silently; user stays signed in
-        } finally {
-          setBusy(false);
-        }
-      })();
+    setConfirmReq({
+      title: t("settings.deleteAccount"),
+      message: t("settings.deleteAccountConfirm"),
+      confirmLabel: t("settings.deleteAccount"),
+      destructive: true,
+      onConfirm: () => {
+        void (async () => {
+          setBusy(true);
+          try {
+            await deleteAccount();
+            clearLocalData();
+            router.replace("/(auth)/sign-in");
+          } catch (e) {
+            Alert.alert(t("common.error"), e instanceof Error ? e.message : t("common.error"));
+          } finally {
+            setBusy(false);
+          }
+        })();
+      },
     });
   };
 
@@ -183,6 +188,45 @@ export default function Settings() {
             ) : null}
           </View>
         </Card>
+
+        {/* Premium — only shown on builds where payments are enabled */}
+        {PAYMENTS_ENABLED && (
+          <>
+            <SectionTitle>{t("paywall.sectionTitle")}</SectionTitle>
+            <Card>
+              <Pressable
+                className="flex-row items-center gap-3"
+                onPress={() => router.push("/paywall")}
+                accessibilityRole="button"
+                accessibilityLabel={t("paywall.title")}
+              >
+                <View
+                  className="h-10 w-10 items-center justify-center rounded-2xl"
+                  style={{ backgroundColor: isPro ? "#10B98122" : "#6366F122" }}
+                >
+                  <Ionicons
+                    name={isPro ? "star" : "star-outline"}
+                    size={20}
+                    color={isPro ? "#10B981" : "#6366F1"}
+                  />
+                </View>
+                <View className="flex-1">
+                  <Text className="text-[15px] font-semibold text-ink dark:text-ink-invert">
+                    {isPro ? t("paywall.activeTitle") : t("paywall.title")}
+                  </Text>
+                  <Text className="text-[12px] text-ink-faint dark:text-ink-faintDark">
+                    {isPro && subEnd
+                      ? t("paywall.renewsOn", { date: new Date(subEnd).toLocaleDateString() })
+                      : subStatus === "pending"
+                        ? t("paywall.pendingShort")
+                        : t("paywall.upsell")}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
+              </Pressable>
+            </Card>
+          </>
+        )}
 
         {/* Language */}
         <SectionTitle>{t("settings.language")}</SectionTitle>
@@ -364,6 +408,8 @@ export default function Settings() {
         }}
         onDismiss={() => setShowAppPicker(false)}
       />
+
+      <ConfirmDialog request={confirmReq} onDismiss={() => setConfirmReq(null)} />
     </View>
   );
 }

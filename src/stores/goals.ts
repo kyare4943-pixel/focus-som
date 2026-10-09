@@ -13,6 +13,9 @@ export interface GoalDraft {
   deadline: string | null;
   color: string;
   icon: string;
+  blockedApps?: string[];
+  reminderIntervalHours?: number | null;
+  reminderMessage?: string | null;
 }
 
 interface GoalsState {
@@ -34,8 +37,11 @@ export const useGoalsStore = create<GoalsState>()(
       addGoal: (draft) => {
         const now = new Date().toISOString();
         const goal: Goal = {
-          id: uuid(),
           ...draft,
+          id: uuid(),
+          blockedApps: draft.blockedApps ?? [],
+          reminderIntervalHours: draft.reminderIntervalHours ?? null,
+          reminderMessage: draft.reminderMessage ?? null,
           completed: false,
           createdAt: now,
           updatedAt: now,

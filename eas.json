@@ -9,10 +9,26 @@
       "distribution": "internal"
     },
     "preview": {
-      "distribution": "internal"
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_PAYMENTS_ENABLED": "1",
+        "EXPO_PUBLIC_PAYMENTS_API_URL": "https://focussom-pay.loca.lt"
+      }
     },
     "production": {
-      "autoIncrement": true
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_PAYMENTS_ENABLED": "0"
+      }
+    },
+    "production-direct": {
+      "extends": "production",
+      "distribution": "internal",
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_PAYMENTS_ENABLED": "1",
+        "EXPO_PUBLIC_PAYMENTS_API_URL": "https://pay.example.com"
+      }
     }
   },
   "submit": {

@@ -3,6 +3,7 @@ import { AppState, type AppStateStatus, Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
 import { useTimerStore } from "../stores/timer";
+import { useGoalsStore } from "../stores/goals";
 import { labelForPackage } from "../lib/installedApps";
 import { consumeBlockedAttempt, isAppBlockingAvailable } from "../../modules/app-blocker";
 
@@ -94,7 +95,7 @@ export function useAppMonitor(): void {
       // Native blocker handles enforcement — no nag needed.
       if (isAppBlockingAvailable) return;
 
-      const { status, phase, blockedApps } = useTimerStore.getState();
+      const { status, phase, blockedApps, activeGoalId } = useTimerStore.getState();
       const isFocusing = status === "running" && phase === "focus";
 
       if (
@@ -102,7 +103,13 @@ export function useAppMonitor(): void {
         prev === "active" &&
         (next === "background" || next === "inactive")
       ) {
-        void armReminder(blockedApps);
+        const goal = activeGoalId
+          ? useGoalsStore.getState().goals.find((g) => g.id === activeGoalId)
+          : null;
+        const apps = goal?.blockedApps.length
+          ? Array.from(new Set([...blockedApps, ...goal.blockedApps]))
+          : blockedApps;
+        void armReminder(apps);
       }
 
       if (next === "active") {

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Pressable, ScrollView, Text, View } from "react-native";
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { Ionicons } from "@expo/vector-icons";
 import Animated, { FadeIn, FadeInDown } from "react-native-reanimated";
@@ -16,6 +16,8 @@ import { AppPickerSheet } from "../../src/components/timer/AppPickerSheet";
 import { remainingNow, useTimerStore } from "../../src/stores/timer";
 import { useSettingsStore } from "../../src/stores/settings";
 import { useGoalsStore } from "../../src/stores/goals";
+import { useIsPro } from "../../src/stores/subscription";
+import { PAYMENTS_ENABLED } from "../../src/config/features";
 import { hapticTap, hapticWarning } from "../../src/lib/haptics";
 import { labelForPackage } from "../../src/lib/installedApps";
 import {
@@ -65,6 +67,9 @@ export default function TimerScreen() {
   const [overlayGranted, setOverlayGranted] = useState(true);
   const autostarted = useRef(false);
 
+  const isPro = useIsPro();
+  const blockingLocked = PAYMENTS_ENABLED && !isPro;
+
   // Track the two Android permissions hard blocking needs (Usage Access +
   // Display over other apps). Re-check whenever the app returns from the
   // system settings screen.
@@ -89,6 +94,19 @@ export default function TimerScreen() {
 
   // True when the user is in an active, unpaused focus phase — session is locked.
   const sessionLocked = timer.phase === "focus" && timer.status === "running";
+
+  const openBlocklist = () => {
+    if (sessionLocked) {
+      hapticWarning();
+      return;
+    }
+    hapticTap();
+    if (blockingLocked) {
+      router.push("/paywall");
+      return;
+    }
+    setShowAppPicker(true);
+  };
 
   // Display refresh only — phase completion is handled by the app-wide
   // heartbeat in the root layout (src/hooks/useTimerHeartbeat.ts).
@@ -359,14 +377,7 @@ export default function TimerScreen() {
               className={`flex-row items-center justify-between rounded-2xl border border-line-light dark:border-line-dark bg-card-light dark:bg-card-dark p-4 ${
                 sessionLocked ? "opacity-50" : ""
               }`}
-              onPress={() => {
-                if (sessionLocked) {
-                  hapticWarning();
-                  return;
-                }
-                hapticTap();
-                setShowAppPicker(true);
-              }}
+              onPress={openBlocklist}
               accessibilityRole="button"
               accessibilityLabel="Choose blocked apps"
               accessibilityState={{ disabled: sessionLocked }}
@@ -379,24 +390,36 @@ export default function TimerScreen() {
                   <Ionicons name="hand-left" size={18} color="#EF4444" />
                 </View>
                 <View>
-                  <Text className="text-[14px] font-semibold text-ink dark:text-ink-invert">
-                    {timer.blockedApps.length === 0
-                      ? "Choose Blocked Apps"
-                      : `${timer.blockedApps.length} app${timer.blockedApps.length !== 1 ? "s" : ""} blocked`}
-                  </Text>
+                  <View className="flex-row items-center gap-1.5">
+                    <Text className="text-[14px] font-semibold text-ink dark:text-ink-invert">
+                      {timer.blockedApps.length === 0
+                        ? "Choose Blocked Apps"
+                        : `${timer.blockedApps.length} app${timer.blockedApps.length !== 1 ? "s" : ""} blocked`}
+                    </Text>
+                    {blockingLocked && (
+                      <View className="flex-row items-center gap-0.5 rounded-full bg-primary/15 px-1.5 py-0.5">
+                        <Ionicons name="star" size={9} color="#6366F1" />
+                        <Text className="text-[9px] font-bold uppercase text-primary">
+                          {t("paywall.premium")}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
                   <Text className="text-[12px] text-ink-faint dark:text-ink-faintDark">
                     {sessionLocked
                       ? "Locked until the timer ends"
-                      : timer.blockedApps.length === 0
-                        ? "Tap to pick distracting apps to block"
-                        : "Tap to change your blocklist"}
+                      : blockingLocked
+                        ? t("paywall.unlockToBlock")
+                        : timer.blockedApps.length === 0
+                          ? "Tap to pick distracting apps to block"
+                          : "Tap to change your blocklist"}
                   </Text>
                 </View>
               </View>
               <Ionicons
-                name={sessionLocked ? "lock-closed" : "chevron-forward"}
+                name={sessionLocked ? "lock-closed" : blockingLocked ? "star" : "chevron-forward"}
                 size={16}
-                color="#94A3B8"
+                color={blockingLocked ? "#6366F1" : "#94A3B8"}
               />
             </Pressable>
 

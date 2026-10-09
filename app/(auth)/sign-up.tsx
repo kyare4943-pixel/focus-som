@@ -10,6 +10,7 @@ import { AuthShell } from "../../src/components/auth/AuthShell";
 import { Input } from "../../src/components/ui/Input";
 import { Button } from "../../src/components/ui/Button";
 import { signUpWithEmail } from "../../src/lib/authActions";
+import { PAYMENTS_ENABLED } from "../../src/config/features";
 
 export default function SignUp() {
   const { t } = useTranslation();
@@ -34,7 +35,8 @@ export default function SignUp() {
     setFormError(null);
     try {
       await signUpWithEmail(email.trim(), password, fullName.trim());
-      router.replace("/(tabs)");
+      // Paid build: a new account must subscribe before entering the app.
+      router.replace(PAYMENTS_ENABLED ? "/paywall" : "/(tabs)");
     } catch (e) {
       setFormError(e instanceof Error ? e.message : t("auth.errors.generic"));
     }

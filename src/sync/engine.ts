@@ -3,6 +3,7 @@ import { useAuthStore } from "../stores/auth";
 import { useGoalsStore } from "../stores/goals";
 import { useSessionsStore } from "../stores/sessions";
 import { useSettingsStore } from "../stores/settings";
+import { isProNow, useSubscriptionStore } from "../stores/subscription";
 import { useSyncQueue, type SyncOp } from "./queue";
 import type { FocusSession, Goal } from "../types/models";
 
@@ -23,7 +24,9 @@ function userId(): string | null {
 }
 
 function canSync(): boolean {
-  return isSupabaseConfigured && online && userId() !== null;
+  // Cloud sync is a Premium feature on paid builds. On the Play build
+  // (payments disabled) isProNow() is always true, so sync is free there.
+  return isSupabaseConfigured && online && userId() !== null && isProNow();
 }
 
 /* ---------- row mapping ---------- */
@@ -40,6 +43,9 @@ function goalToRow(g: Goal, uid: string) {
     color: g.color,
     icon: g.icon,
     completed: g.completed,
+    blocked_apps: g.blockedApps,
+    reminder_interval_hours: g.reminderIntervalHours,
+    reminder_message: g.reminderMessage,
     created_at: g.createdAt,
     updated_at: g.updatedAt,
   };
@@ -56,6 +62,9 @@ function rowToGoal(r: Record<string, any>): Goal {
     color: r.color ?? "#6366F1",
     icon: r.icon ?? "flag",
     completed: !!r.completed,
+    blockedApps: Array.isArray(r.blocked_apps) ? r.blocked_apps : [],
+    reminderIntervalHours: r.reminder_interval_hours ?? null,
+    reminderMessage: r.reminder_message ?? null,
     createdAt: r.created_at ?? new Date().toISOString(),
     updatedAt: r.updated_at ?? new Date().toISOString(),
   };
@@ -261,6 +270,23 @@ export function subscribeRealtime(): void {
       },
       (payload) => {
         useSessionsStore.getState().mergeRemote([rowToSession(payload.new as never)]);
+      },
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "*",
+        schema: "public",
+        table: "subscriptions",
+        filter: `user_id=eq.${uid}`,
+      },
+      (payload) => {
+        const wasPro = isProNow();
+        useSubscriptionStore.getState().setFromRemote(payload.new as never);
+        // Sync may have just unlocked — drain the queue and pull.
+        if (!wasPro && isProNow()) {
+          void pullAll().then(() => flushQueue());
+        }
       },
     )
     .subscribe();

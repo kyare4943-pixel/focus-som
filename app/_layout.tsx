@@ -23,6 +23,9 @@ import {
   watchSettingsForSync,
 } from "../src/sync/engine";
 import { createSessionFromUrl } from "../src/lib/authActions";
+import { pullSubscription } from "../src/lib/payments";
+import { useSubscriptionStore } from "../src/stores/subscription";
+import { PAYMENTS_ENABLED } from "../src/config/features";
 import { configureNotificationHandler } from "../src/lib/notifications";
 import { useThemeController } from "../src/theme/useThemeController";
 import { useTimerHeartbeat } from "../src/hooks/useTimerHeartbeat";
@@ -31,6 +34,9 @@ import { useAppMonitor } from "../src/hooks/useAppMonitor";
 // Settings hydrate synchronously from MMKV, so language is ready immediately.
 initI18n(useSettingsStore.getState().language);
 configureNotificationHandler();
+
+// When payments are disabled (Play build) nothing needs checking.
+if (!PAYMENTS_ENABLED) useSubscriptionStore.getState().setChecked(true);
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, staleTime: 60_000 } },
@@ -42,6 +48,7 @@ function useAuthBootstrap(): boolean {
   useEffect(() => {
     if (!isSupabaseConfigured) {
       useAuthStore.getState().setInitialized();
+      useSubscriptionStore.getState().setChecked(true);
       return;
     }
     let mounted = true;
@@ -52,8 +59,10 @@ function useAuthBootstrap(): boolean {
       useAuthStore.getState().setInitialized();
       setReady(true);
       if (data.session) {
-        void pullAll().then(() => flushQueue());
+        void pullSubscription().then(() => pullAll()).then(() => flushQueue());
         subscribeRealtime();
+      } else {
+        useSubscriptionStore.getState().setChecked(true);
       }
     });
 
@@ -61,12 +70,13 @@ function useAuthBootstrap(): boolean {
       useAuthStore.getState().setSession(session);
       if (event === "SIGNED_IN") {
         useAuthStore.getState().exitGuestMode();
-        void pullAll().then(() => flushQueue());
+        void pullSubscription().then(() => pullAll()).then(() => flushQueue());
         subscribeRealtime();
       }
       if (event === "SIGNED_OUT") {
         unsubscribeRealtime();
         useAuthStore.getState().setProfile(null);
+        useSubscriptionStore.getState().reset();
       }
     });
 
@@ -131,6 +141,10 @@ export default function RootLayout() {
               options={{ presentation: "modal", animation: "slide_from_bottom" }}
             />
             <Stack.Screen name="settings" />
+            <Stack.Screen
+              name="paywall"
+              options={{ presentation: "modal", animation: "slide_from_bottom" }}
+            />
             <Stack.Screen
               name="blocked"
               options={{

@@ -8,16 +8,26 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuthStore } from "../../src/stores/auth";
 import { isSupabaseConfigured } from "../../src/lib/supabase";
 import { useThemeController } from "../../src/theme/useThemeController";
+import { useIsPro, useSubscriptionStore } from "../../src/stores/subscription";
+import { PAYMENTS_ENABLED } from "../../src/config/features";
 
 export default function TabsLayout() {
   const { t } = useTranslation();
   const theme = useThemeController();
   const insets = useSafeAreaInsets();
   const { session, guestMode, initialized } = useAuthStore();
+  const isPro = useIsPro();
+  const subChecked = useSubscriptionStore((s) => s.checked);
 
   if (!initialized) return null;
   if (isSupabaseConfigured && !session && !guestMode) {
     return <Redirect href="/(auth)/sign-in" />;
+  }
+  // Paid build: an account must have an active subscription to enter the app.
+  // Guest mode stays free (local-only, no Premium features).
+  if (PAYMENTS_ENABLED && session && !isPro) {
+    if (!subChecked) return null; // still confirming with the server
+    return <Redirect href="/paywall" />;
   }
 
   const dark = theme === "dark";

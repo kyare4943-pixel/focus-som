@@ -25,6 +25,12 @@ export interface Goal {
   color: string;
   icon: string;
   completed: boolean;
+  /** package names blocked whenever a focus session is linked to this goal */
+  blockedApps: string[];
+  /** repeat a custom reminder every N hours while this goal is active; null = off */
+  reminderIntervalHours: number | null;
+  /** custom reminder body, e.g. "Drink water" */
+  reminderMessage: string | null;
   createdAt: string;
   updatedAt: string;
 }

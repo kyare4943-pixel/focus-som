@@ -66,11 +66,18 @@ create table if not exists public.goals (
   color text not null default '#6366F1',
   icon text not null default 'flag',
   completed boolean not null default false,
+  blocked_apps jsonb not null default '[]'::jsonb,
+  reminder_interval_hours integer,
+  reminder_message text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
 create index if not exists goals_user_idx on public.goals (user_id, created_at desc);
+-- If the table already existed from an earlier run, add the newer columns.
+alter table public.goals add column if not exists blocked_apps jsonb not null default '[]'::jsonb;
+alter table public.goals add column if not exists reminder_interval_hours integer;
+alter table public.goals add column if not exists reminder_message text;
 
 alter table public.goals enable row level security;
 
@@ -177,9 +184,42 @@ create policy "notifications: insert own" on public.notifications
 create policy "notifications: delete own" on public.notifications
   for delete using (auth.uid() = user_id);
 
+-- ============ subscriptions (Focus Som Premium via SifaloPay) ============
+-- One row per user. Written ONLY by the Edge Functions (service role) after a
+-- confirmed SifaloPay payment; users may read their own row but never write it.
+create table if not exists public.subscriptions (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  plan text not null check (plan in ('monthly', 'quarterly', 'yearly')),
+  status text not null default 'pending'
+    check (status in ('pending', 'active', 'expired', 'failed', 'cancelled')),
+  current_period_end timestamptz,
+  last_sid text,
+  last_order_id text,
+  last_account text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+-- If the table already existed from an earlier run: add newer columns and
+-- widen the plan check constraint to allow the 'quarterly' tier.
+alter table public.subscriptions add column if not exists last_order_id text;
+do $$ begin
+  alter table public.subscriptions drop constraint if exists subscriptions_plan_check;
+  alter table public.subscriptions add constraint subscriptions_plan_check
+    check (plan in ('monthly', 'quarterly', 'yearly'));
+exception when undefined_table then null;
+end $$;
+
+alter table public.subscriptions enable row level security;
+
+-- Read-only for the owner. No insert/update/delete policies => only the
+-- service role (Edge Functions) can modify subscription state.
+create policy "subscriptions: read own" on public.subscriptions
+  for select using (auth.uid() = user_id);
+
 -- ============ realtime ============
 alter publication supabase_realtime add table public.goals;
 alter publication supabase_realtime add table public.focus_sessions;
+alter publication supabase_realtime add table public.subscriptions;
 
 -- ============ storage (avatars) ============
 insert into storage.buckets (id, name, public)

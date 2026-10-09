@@ -157,3 +157,37 @@ export async function cancelDeadlineReminder(goalId: string): Promise<void> {
     () => {},
   );
 }
+
+/**
+ * Custom repeating reminder for a goal, e.g. every 3 hours "Drink water".
+ * Re-schedules cleanly on every call (cancel-then-recreate), so editing a
+ * goal's interval/message just works without leaking old timers.
+ */
+export async function scheduleGoalReminder(goal: Goal): Promise<void> {
+  if (isWeb) return;
+  await cancelGoalReminder(goal.id);
+  if (!goal.reminderIntervalHours || !goal.reminderMessage?.trim()) return;
+  if (!useSettingsStore.getState().notifications.dailyGoal) return;
+
+  await Notifications.scheduleNotificationAsync({
+    identifier: `goal-reminder-${goal.id}`,
+    content: {
+      title: goal.title,
+      body: goal.reminderMessage.trim(),
+      sound: useSettingsStore.getState().soundEnabled,
+    },
+    trigger: {
+      type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+      seconds: Math.max(1, Math.round(goal.reminderIntervalHours * 3600)),
+      repeats: true,
+      channelId: "focus",
+    },
+  });
+}
+
+export async function cancelGoalReminder(goalId: string): Promise<void> {
+  if (isWeb) return;
+  await Notifications.cancelScheduledNotificationAsync(`goal-reminder-${goalId}`).catch(
+    () => {},
+  );
+}

@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { AppState } from "react-native";
 import { useTimerStore } from "../stores/timer";
+import { useGoalsStore } from "../stores/goals";
 import { hapticSuccess } from "../lib/haptics";
 import { playChime } from "../lib/sound";
 import { cancelScheduled, schedulePhaseEnd } from "../lib/notifications";
@@ -10,24 +11,37 @@ import {
   startBlocking,
   stopBlocking,
 } from "../../modules/app-blocker";
+import { isProNow } from "../stores/subscription";
+
+/** Timer's own blocklist, plus the linked goal's own blocklist (if any), deduped. */
+function effectiveBlockedApps(state: ReturnType<typeof useTimerStore.getState>): string[] {
+  const goal = state.activeGoalId
+    ? useGoalsStore.getState().goals.find((g) => g.id === state.activeGoalId)
+    : null;
+  if (!goal?.blockedApps.length) return state.blockedApps;
+  return Array.from(new Set([...state.blockedApps, ...goal.blockedApps]));
+}
 
 /**
  * Keep the native app blocker exactly in sync with the timer: blocking is
- * active if and only if a focus phase is running and the user selected apps
- * to block. The native service also self-stops at endsAt, so even if JS is
- * killed the block still ends exactly when the timer reaches 0:00.
+ * active if and only if a focus phase is running and there are apps to
+ * block (from the timer's own list, the linked goal's list, or both). The
+ * native service also self-stops at endsAt, so even if JS is killed the
+ * block still ends exactly when the timer reaches 0:00.
  */
 function syncBlocker(): void {
   if (!isAppBlockingAvailable) return;
   const state = useTimerStore.getState();
+  const apps = effectiveBlockedApps(state);
   const shouldBlock =
     state.status === "running" &&
     state.phase === "focus" &&
     state.endsAt !== null &&
-    state.blockedApps.length > 0;
+    apps.length > 0 &&
+    isProNow(); // app blocking is a Premium feature on paid builds
 
   if (shouldBlock && !isBlocking()) {
-    startBlocking(state.blockedApps, state.endsAt as number, state.phaseTotalMs);
+    startBlocking(apps, state.endsAt as number, state.phaseTotalMs);
   } else if (!shouldBlock && isBlocking()) {
     stopBlocking();
   }

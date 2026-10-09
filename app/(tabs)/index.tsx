@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { LinearGradient } from "expo-linear-gradient";
@@ -154,7 +154,13 @@ export default function Home() {
       </View>
 
       {/* Weekly progress */}
-      <Card className="mb-4" style={{ backgroundColor: "#FBBF24" }}>
+      <Card className="mb-4 overflow-hidden">
+        <LinearGradient
+          colors={["#4ADE80", "#16A34A"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={StyleSheet.absoluteFill}
+        />
         <View className="mb-4 flex-row items-center justify-between">
           <Text className="text-[15px] font-semibold text-ink dark:text-ink-invert">
             {t("home.weeklyProgress")}
@@ -195,7 +201,13 @@ export default function Home() {
       </Card>
 
       {/* Today's goal */}
-      <Card className="mb-4" style={{ backgroundColor: "#22C55E" }}>
+      <Card className="mb-4 overflow-hidden">
+        <LinearGradient
+          colors={["#FDE047", "#F59E0B"]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={StyleSheet.absoluteFill}
+        />
         <View className="flex-row items-center justify-between">
           <Text className="text-[15px] font-semibold text-ink dark:text-ink-invert">
             {t("home.topGoal")}
